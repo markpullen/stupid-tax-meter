@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SRO VIC — Debt Meter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700;900&family=Bebas+Neue&family=JetBrains+Mono:wght@300;400;600&family=Major+Mono+Display&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-0:#0a0604;
+    --bg-1:#1a0a08;
+    --bg-2:#2a0d0a;
+    --amber:#ffb000;
+    --amber-glow:#ff8a00;
+    --crimson:#ff2030;
+    --bone:#f3ead8;
+    --muted:#6b5a4a;
+    --line:#3a1a14;
+    --warn:#ffd200;
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0;}
+
+  html,body{
+    height:100%;
+    background:var(--bg-0);
+    color:var(--bone);
+    font-family:'JetBrains Mono', monospace;
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* CRT scanlines + vignette */
+  body::before{
+    content:'';
+    position:fixed;
+    inset:0;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(0,0,0,0) 0px,
+        rgba(0,0,0,0) 2px,
+        rgba(0,0,0,0.18) 3px,
+        rgba(0,0,0,0) 4px
+      );
+    pointer-events:none;
+    z-index:9;
+    mix-blend-mode:multiply;
+  }
+  body::after{
+    content:'';
+    position:fixed;
+    inset:0;
+    background:radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.7) 100%);
+    pointer-events:none;
+    z-index:10;
+  }
+
+  /* Subtle film grain */
+  .grain{
+    position:fixed;inset:0;
+    opacity:.06;
+    pointer-events:none;
+    z-index:8;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='0.6'/></svg>");
+  }
+
+  .stage{
+    position:relative;
+    height:100vh;
+    width:100vw;
+    background:
+      radial-gradient(circle at 50% 30%, rgba(255,32,48,0.12), transparent 60%),
+      radial-gradient(circle at 80% 90%, rgba(255,176,0,0.08), transparent 50%),
+      linear-gradient(180deg, var(--bg-0), var(--bg-1) 60%, var(--bg-2));
+    display:grid;
+    grid-template-rows:auto 1fr auto auto;
+    padding:24px 40px 0;
+    z-index:1;
+  }
+
+  /* Header bar */
+  .header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    border-bottom:1px solid var(--line);
+    padding-bottom:14px;
+  }
+  .seal{
+    display:flex;
+    align-items:center;
+    gap:18px;
+  }
+  .seal-mark{
+    width:48px;height:48px;
+    border:2px solid var(--crimson);
+    border-radius:50%;
+    display:grid;place-items:center;
+    color:var(--crimson);
+    font-family:'Bebas Neue',sans-serif;
+    font-size:30px;
+    box-shadow:0 0 18px rgba(255,32,48,0.4), inset 0 0 12px rgba(255,32,48,0.25);
+    animation:pulse 2.4s infinite ease-in-out;
+  }
+  @keyframes pulse{
+    0%,100%{box-shadow:0 0 18px rgba(255,32,48,0.4), inset 0 0 12px rgba(255,32,48,0.25);}
+    50%{box-shadow:0 0 30px rgba(255,32,48,0.85), inset 0 0 18px rgba(255,32,48,0.5);}
+  }
+  .seal-text h1{
+    font-family:'Bebas Neue',sans-serif;
+    font-size:22px;
+    letter-spacing:6px;
+    color:var(--bone);
+  }
+  .seal-text p{
+    font-size:11px;
+    letter-spacing:3px;
+    color:var(--muted);
+    text-transform:uppercase;
+  }
+  .clock{
+    text-align:right;
+    font-family:'Major Mono Display',monospace;
+  }
+  .clock .time{
+    font-size:22px;
+    color:var(--amber);
+    text-shadow:0 0 8px rgba(255,176,0,0.6);
+  }
+  .clock .date{
+    font-size:11px;
+    color:var(--muted);
+    letter-spacing:2px;
+    margin-top:4px;
+  }
+
+  /* HERO panel */
+  .hero{
+    display:grid;
+    place-items:center;
+    text-align:center;
+    padding:20px 0 0;
+    position:relative;
+  }
+  .label{
+    font-family:'Bebas Neue',sans-serif;
+    font-size:18px;
+    letter-spacing:14px;
+    color:var(--warn);
+    margin-bottom:18px;
+    text-shadow:0 0 6px rgba(255,210,0,0.4);
+  }
+  .label::before, .label::after{
+    content:'◆';
+    color:var(--crimson);
+    margin:0 18px;
+    font-size:12px;
+  }
+
+  .ticker{
+    font-family:'Doto',monospace;
+    font-weight:900;
+    font-size:clamp(64px, 14vw, 220px);
+    line-height:0.95;
+    color:var(--amber);
+    text-shadow:
+      0 0 12px rgba(255,176,0,0.65),
+      0 0 30px rgba(255,138,0,0.45),
+      0 0 60px rgba(255,80,0,0.3);
+    letter-spacing:-0.02em;
+    font-variant-numeric:tabular-nums;
+    user-select:none;
+    transition:transform 0.08s ease;
+  }
+  .ticker .cents{
+    font-size:0.5em;
+    color:var(--amber-glow);
+    opacity:0.85;
+  }
+  .ticker .dollar{
+    color:var(--crimson);
+    margin-right:0.1em;
+  }
+
+  .sub-tagline{
+    margin-top:14px;
+    font-size:13px;
+    letter-spacing:5px;
+    color:var(--muted);
+    text-transform:uppercase;
+  }
+  .sub-tagline span{color:var(--crimson);font-weight:600;}
+
+  /* Stats row */
+  .stats{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    gap:18px;
+    padding:24px 0;
+    border-top:1px solid var(--line);
+    border-bottom:1px solid var(--line);
+  }
+  .stat{
+    text-align:left;
+    padding:8px 12px;
+    border-left:2px solid var(--line);
+  }
+  .stat:first-child{border-left:2px solid var(--crimson);}
+  .stat .k{
+    font-size:10px;
+    letter-spacing:3px;
+    color:var(--muted);
+    text-transform:uppercase;
+    margin-bottom:6px;
+  }
+  .stat .v{
+    font-family:'Major Mono Display',monospace;
+    font-size:28px;
+    color:var(--bone);
+  }
+  .stat .v.amber{color:var(--amber);}
+  .stat .v.crimson{color:var(--crimson);}
+  .stat .u{
+    font-size:10px;
+    color:var(--muted);
+    margin-top:2px;
+    letter-spacing:2px;
+  }
+
+  /* Perspective + ticker tape */
+  .bottom{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:30px;
+    padding:18px 0 24px;
+    align-items:center;
+  }
+  .perspective{
+    position:relative;
+    min-height:90px;
+  }
+  .perspective-label{
+    font-family:'Bebas Neue',sans-serif;
+    font-size:14px;
+    letter-spacing:6px;
+    color:var(--crimson);
+    margin-bottom:10px;
+    display:flex;align-items:center;gap:10px;
+  }
+  .perspective-label::after{
+    content:'';
+    flex:1;height:1px;background:linear-gradient(to right,var(--crimson),transparent);
+  }
+  .compare{
+    font-family:'Bebas Neue',sans-serif;
+    font-size:34px;
+    letter-spacing:1px;
+    color:var(--bone);
+    line-height:1.1;
+    transition:opacity 0.6s ease, transform 0.6s ease;
+  }
+  .compare em{color:var(--amber);font-style:normal;}
+  .compare.fading{opacity:0;transform:translateY(8px);}
+
+  .breakdown{
+    border-left:2px dashed var(--line);
+    padding-left:24px;
+    font-size:12px;
+    line-height:1.7;
+    color:var(--muted);
+  }
+  .breakdown strong{color:var(--bone);font-weight:400;}
+  .breakdown .row{display:flex;justify-content:space-between;}
+  .breakdown .row .val{color:var(--amber);font-family:'Major Mono Display',monospace;}
+
+  /* Bottom rate ticker tape */
+  .tape{
+    position:relative;
+    overflow:hidden;
+    height:38px;
+    background:#000;
+    border-top:1px solid var(--crimson);
+    margin:0 -40px;
+    display:flex;
+    align-items:center;
+  }
+  .tape-track{
+    display:flex;
+    gap:60px;
+    white-space:nowrap;
+    animation:scroll 60s linear infinite;
+    font-family:'JetBrains Mono',monospace;
+    font-size:13px;
+    color:var(--amber);
+    letter-spacing:2px;
+    padding-left:100%;
+  }
+  .tape-track span{display:inline-flex;align-items:center;gap:14px;}
+  .tape-track span::before{content:'▲';color:var(--crimson);font-size:10px;}
+  @keyframes scroll{
+    from{transform:translateX(0);}
+    to{transform:translateX(-50%);}
+  }
+
+  /* tiny status dot */
+  .live{
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:10px;letter-spacing:3px;color:var(--crimson);
+  }
+  .live::before{
+    content:'';width:8px;height:8px;border-radius:50%;
+    background:var(--crimson);
+    box-shadow:0 0 10px var(--crimson);
+    animation:blink 1s infinite;
+  }
+  @keyframes blink{0%,100%{opacity:1;}50%{opacity:0.3;}}
+
+  @media (max-width:900px){
+    .stage{padding:16px 18px 0;}
+    .stats{grid-template-columns:repeat(2,1fr);}
+    .bottom{grid-template-columns:1fr;}
+    .seal-text h1{font-size:16px;letter-spacing:3px;}
+    .label{font-size:13px;letter-spacing:8px;}
+    .stat .v{font-size:22px;}
+    .compare{font-size:24px;}
+  }
+</style>
+</head>
+<body>
+<div class="grain"></div>
+<div class="stage">
+
+  <header class="header">
+    <div class="seal">
+      <div class="seal-mark">!</div>
+      <div class="seal-text">
+        <h1>STATE REVENUE OFFICE — VICTORIA</h1>
+        <p>Outstanding Liability Monitor · Class A · Commercial</p>
+      </div>
+    </div>
+    <div class="clock">
+      <div class="time" id="clock">--:--:--</div>
+      <div class="date" id="date">— · — · —</div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="label">TOTAL CURRENTLY OWED · LIVE</div>
+    <div class="ticker" id="ticker">
+      <span class="dollar">$</span><span id="dollars">0</span><span class="cents" id="cents">.00</span>
+    </div>
+    <div class="sub-tagline">
+      <span class="live">LIVE</span> &nbsp;·&nbsp; LAND TAX + CONGESTION LEVY &nbsp;·&nbsp; ASSESSMENT YEAR <span>2024</span>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="stat">
+      <div class="k">Days overdue</div>
+      <div class="v crimson" id="days">—</div>
+      <div class="u">since 30 Jun 2024</div>
+    </div>
+    <div class="stat">
+      <div class="k">Accruing</div>
+      <div class="v amber" id="perDay">—</div>
+      <div class="u">per day · @11.78% p.a.</div>
+    </div>
+    <div class="stat">
+      <div class="k">Per hour</div>
+      <div class="v amber" id="perHour">—</div>
+      <div class="u">every 60 minutes</div>
+    </div>
+    <div class="stat">
+      <div class="k">Per second</div>
+      <div class="v amber" id="perSec">—</div>
+      <div class="u">tick · tick · tick</div>
+    </div>
+  </section>
+
+  <section class="bottom">
+    <div class="perspective">
+      <div class="perspective-label">Perspective</div>
+      <div class="compare" id="compare">Calibrating…</div>
+    </div>
+    <div class="breakdown">
+      <div class="row"><span>Land tax · due 30 Jun 2024</span><span class="val">$4,800,000.00</span></div>
+      <div class="row"><span>Congestion levy · due 31 Jul 2024</span><span class="val">$1,000,000.00</span></div>
+      <div class="row" style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px;">
+        <span><strong>Original assessments</strong></span><span class="val">$5,800,000.00</span>
+      </div>
+      <div class="row"><span>Interest FY24-25 @ 12.36%</span><span class="val" id="p1">—</span></div>
+      <div class="row"><span>Interest FY25-26 @ 11.78%</span><span class="val" id="p2">—</span></div>
+      <div class="row" style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px;">
+        <span><strong>Total accrued interest</strong></span><span class="val" id="totInt">—</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="tape">
+    <div class="tape-track" id="tape">
+      <!-- filled by JS -->
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ===== CONFIG =====
+   Two separate assessments, each accruing from its own due date. */
+const ASSESSMENTS = [
+  {
+    label: 'Land tax',
+    principal: 4_800_000,
+    // Due 30 June 2024 — interest starts 1 July 2024 (Melbourne / AEST)
+    due: new Date('2024-07-01T00:00:00+10:00'),
+  },
+  {
+    label: 'Congestion levy',
+    principal: 1_000_000,
+    // Due 31 July 2024 — interest starts 1 August 2024
+    due: new Date('2024-08-01T00:00:00+10:00'),
+  },
+];
+const PRINCIPAL_TOTAL = ASSESSMENTS.reduce((s,a)=>s+a.principal, 0);
+
+// Rate change: 1 July 2025
+const RATE_CHANGE = new Date('2025-07-01T00:00:00+10:00');
+
+// Annual rates (market + 8% premium)
+const RATE_FY24_25 = 0.1236; // 4.36 + 8
+const RATE_FY25_26 = 0.1178; // 3.78 + 8
+
+const MS_DAY = 86_400_000;
+
+/* ===== CALCULATION ===== */
+function calcOne(assessment, now){
+  const elapsedMs = Math.max(0, now - assessment.due);
+  let p1Days, p2Days;
+  if(now <= RATE_CHANGE){
+    p1Days = elapsedMs / MS_DAY;
+    p2Days = 0;
+  } else {
+    p1Days = (RATE_CHANGE - assessment.due) / MS_DAY;
+    p2Days = (now - RATE_CHANGE) / MS_DAY;
+  }
+  const i1 = assessment.principal * RATE_FY24_25 * p1Days / 365;
+  const i2 = assessment.principal * RATE_FY25_26 * p2Days / 365;
+  return { ...assessment, i1, i2, p1Days, p2Days, interest: i1+i2 };
+}
+
+function calculate(now = new Date()){
+  const parts = ASSESSMENTS.map(a => calcOne(a, now));
+  const i1 = parts.reduce((s,p)=>s+p.i1, 0);
+  const i2 = parts.reduce((s,p)=>s+p.i2, 0);
+  const interest = i1 + i2;
+  const total = PRINCIPAL_TOTAL + interest;
+
+  const currentRate = (now <= RATE_CHANGE) ? RATE_FY24_25 : RATE_FY25_26;
+  const perDay = PRINCIPAL_TOTAL * currentRate / 365;
+  const perHour = perDay / 24;
+  const perMin = perHour / 60;
+  const perSec = perMin / 60;
+
+  // Days overdue = on the EARLIEST assessment (longest running)
+  const earliestDue = ASSESSMENTS.reduce((a,b)=>a.due<b.due?a:b).due;
+  const daysTotal = Math.max(0, (now - earliestDue) / MS_DAY);
+
+  return { total, interest, i1, i2, parts, daysTotal, perDay, perHour, perMin, perSec };
+}
+
+/* ===== FORMATTERS ===== */
+const fmt0 = n => Math.floor(n).toLocaleString('en-AU');
+const fmt2 = n => n.toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt4 = n => n.toLocaleString('en-AU',{minimumFractionDigits:4,maximumFractionDigits:4});
+const pad  = (n,w=2) => String(n).padStart(w,'0');
+
+/* ===== UI UPDATE ===== */
+const $dollars = document.getElementById('dollars');
+const $cents = document.getElementById('cents');
+const $days = document.getElementById('days');
+const $perDay = document.getElementById('perDay');
+const $perHour = document.getElementById('perHour');
+const $perSec = document.getElementById('perSec');
+const $clock = document.getElementById('clock');
+const $date = document.getElementById('date');
+const $p1 = document.getElementById('p1');
+const $p2 = document.getElementById('p2');
+const $totInt = document.getElementById('totInt');
+
+function paint(){
+  const now = new Date();
+  const c = calculate(now);
+
+  const whole = Math.floor(c.total);
+  const cents = c.total - whole;
+  $dollars.textContent = fmt0(whole);
+  $cents.textContent = '.' + pad(Math.floor(cents*100));
+
+  $days.textContent = Math.floor(c.daysTotal).toLocaleString('en-AU');
+  $perDay.textContent = '$' + fmt2(c.perDay);
+  $perHour.textContent = '$' + fmt2(c.perHour);
+  $perSec.textContent = '$' + fmt4(c.perSec);
+
+  $p1.textContent = '$' + fmt2(c.i1);
+  $p2.textContent = '$' + fmt2(c.i2);
+  $totInt.textContent = '$' + fmt2(c.interest);
+
+  // Local Melbourne clock
+  const mel = new Intl.DateTimeFormat('en-AU',{
+    timeZone:'Australia/Melbourne',
+    hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false
+  }).format(now);
+  const mdate = new Intl.DateTimeFormat('en-AU',{
+    timeZone:'Australia/Melbourne',
+    weekday:'short', day:'2-digit', month:'short', year:'numeric'
+  }).format(now).toUpperCase();
+  $clock.textContent = mel;
+  $date.textContent = mdate.replace(/,/g,' ·');
+}
+
+/* ===== PERSPECTIVE COMPARISONS =====
+   Calibrated against ~$645/day, ~$26.91/hr, ~$235k/yr, etc.
+   Most are computed live so they update with the rate. */
+const $compare = document.getElementById('compare');
+
+function buildComparisons(){
+  const c = calculate();
+  const perDay = c.perDay;
+  const perHour = c.perHour;
+  const perMin = c.perMin;
+  const perYear = perDay * 365;
+  const totalInt = c.interest;
+
+  // Australian benchmarks (rough, 2025-26)
+  const minWage = 24.95;        // $/hr
+  const avgWeekly = 1953;       // ABS avg full-time weekly earnings
+  const coffee = 5.50;          // $ per flat white
+  const iphone = 1799;          // base iPhone Pro
+  const mediumShop = 800;       // typical small shopping-centre tenant daily rent
+  const family4Dinner = 180;    // mid-range Melbourne dinner
+
+  return [
+    `Earning the SRO <em>${(perHour/minWage).toFixed(2)}×</em> the Australian minimum wage. Every hour. While you sleep.`,
+    `That's a <em>$${coffee.toFixed(2)} flat white every ${Math.round((coffee/perMin))} minutes</em> — paid to the Treasurer, not your barista.`,
+    `Each day, the meter outpaces the rent of <em>~${(perDay/mediumShop).toFixed(1)} of your shop tenants</em>. A phantom tenant who only takes.`,
+    `In the time it takes to read this sentence, the SRO has earned roughly <em>$${(c.perSec*4).toFixed(3)}</em>. Don't read slowly.`,
+    `Annualised at the current rate: <em>$${fmt0(perYear)}</em> per year — a senior manager's salary, paid to the State.`,
+    `Total interest accrued so far: <em>$${fmt0(totalInt)}</em>. That's <em>${Math.round(totalInt/iphone).toLocaleString()} new iPhones</em>.`,
+    `Per minute: <em>$${perMin.toFixed(2)}</em>. By the time your espresso machine warms up, it's already cost you a coffee.`,
+    `Every fortnight, the SRO collects roughly <em>${(perDay*14/avgWeekly).toFixed(1)} weeks of average Australian wages</em> from your inaction.`,
+    `If this were a parking meter, it'd be charging <em>$${(perHour).toFixed(2)}/hr</em>. That'd be the most expensive bay in Collins Street.`,
+    `Family dinner for four: <em>~$${family4Dinner}</em>. The SRO earns that every <em>${Math.round(family4Dinner/perHour*60)} minutes</em>.`,
+  ];
+}
+
+let comparisons = buildComparisons();
+let cIdx = 0;
+function rotateCompare(){
+  $compare.classList.add('fading');
+  setTimeout(()=>{
+    cIdx = (cIdx+1) % comparisons.length;
+    $compare.innerHTML = comparisons[cIdx];
+    $compare.classList.remove('fading');
+  }, 600);
+}
+$compare.innerHTML = comparisons[0];
+
+/* ===== TICKER TAPE ===== */
+const tapeItems = [
+  'SRO VIC · OUTSTANDING LIABILITY MONITOR',
+  'PREMIUM RATE 8.00% · MARKET RATE 3.78%',
+  'TOTAL EFFECTIVE RATE · 11.78% P.A.',
+  'STATUS: TAX DEFAULT · ACCRUING DAILY',
+  'FY24-25 RATE WAS 12.36% · FY25-26 IS 11.78%',
+  'STATUTORY CHARGE MAY APPLY · S.96 LAND TAX ACT 2005',
+  'CONGESTION LEVY · CHARGE ON LAND · S.32 CONGESTION LEVY ACT 2005',
+  'SRO MAY ISSUE GARNISHEE NOTICE · DEFAULT DEMAND TO MORTGAGEE',
+  'CONTACT 13 21 61 · PAYMENT PLANS UP TO 12 MONTHS',
+];
+const tape = document.getElementById('tape');
+const tapeHTML = tapeItems.map(t=>`<span>${t}</span>`).join('');
+tape.innerHTML = tapeHTML + tapeHTML; // double for seamless loop
+
+/* ===== RUN ===== */
+paint();
+setInterval(paint, 100);                 // live ticker
+setInterval(()=>{                        // refresh comparisons strings (live values)
+  comparisons = buildComparisons();
+}, 5000);
+setInterval(rotateCompare, 4500);        // cycle perspective every 4.5s
+</script>
+</body>
+</html>
